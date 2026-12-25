@@ -1,0 +1,92 @@
+name: Render Blender Scene
+
+# Trigger manually from the Actions tab, or via the Cloudflare Worker
+# MCP endpoint (tools/call -> render_scene), which dispatches this workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      frames:
+        description: "Number of frames to render"
+        required: false
+        default: "150"
+        type: string
+      fps:
+        description: "Frames per second for the encoded MP4"
+        required: false
+        default: "30"
+        type: string
+      width:
+        description: "Render width in pixels (9:16 vertical by default)"
+        required: false
+        default: "720"
+        type: string
+      height:
+        description: "Render height in pixels"
+        required: false
+        default: "1280"
+        type: string
+      samples:
+        description: "Cycles samples per frame (lower = faster, noisier)"
+        required: false
+        default: "16"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blender-render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    name: Render blocky academy scene
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      # Pass inputs through env vars instead of interpolating them
+      # directly into shell commands.
+      FRAMES: ${{ inputs.frames }}
+      FPS: ${{ inputs.fps }}
+      WIDTH: ${{ inputs.width }}
+      HEIGHT: ${{ inputs.height }}
+      SAMPLES: ${{ inputs.samples }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Blender and ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          blender --version
+          ffmpeg -version | head -n 1
+
+      - name: Render frames with Blender (headless)
+        run: |
+          mkdir -p output
+          blender -b --factory-startup --python blender/scene.py -- \
+            --frames "$FRAMES" \
+            --fps "$FPS" \
+            --width "$WIDTH" \
+            --height "$HEIGHT" \
+            --samples "$SAMPLES" \
+            --output output
+
+      - name: Encode MP4
+        run: |
+          ffmpeg -y -framerate "$FPS" -i output/frame_%04d.png \
+            -c:v libx264 -pix_fmt yuv420p -crf 18 -preset medium \
+            -movflags +faststart \
+            output/roblox-blender-render.mp4
+          ls -lh output/
+
+      - name: Upload render artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-blender-render
+          path: |
+            output/roblox-blender-render.mp4
+            output/scene.blend
+          if-no-files-found: error
+          retention-days: 14
