@@ -66,6 +66,12 @@ def clear_scene():
                 block.remove(item)
 
 
+# Clear BEFORE creating any materials: clear_scene() purges unused
+# datablocks, so calling it after the palette below exists would delete
+# those materials and leave the globals pointing at removed datablocks
+# (ReferenceError: Material "..." has been removed on first use).
+clear_scene()
+
 MATERIALS = {}
 
 
@@ -561,7 +567,8 @@ def setup_render():
 
 
 def main():
-    clear_scene()
+    # Scene was already cleared at import, before materials were created.
+    # Do not clear again here or the palette materials would be purged.
     build_academy()
     build_courtyard()
     hero = make_character(
